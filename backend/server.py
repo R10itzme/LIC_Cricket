@@ -27,7 +27,7 @@ app = FastAPI()
 api_router = APIRouter(prefix="/api")
 
 # ---------------- CONFIG ----------------
-ADMIN_PASSWORD = "lic2026"
+ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "lic2026")
 SQUAD_SIZE = 16
 IRISH_TZ = ZoneInfo("Europe/Dublin")
 
@@ -253,6 +253,12 @@ async def root():
     return {"message": "LIC Cricket Poll API"}
 
 
+@app.get("/health")
+async def health():
+    """Always-200 healthcheck for Kubernetes liveness/readiness probes."""
+    return {"status": "ok"}
+
+
 @api_router.get("/state")
 async def get_state():
     return await get_state_dict()
@@ -469,7 +475,9 @@ app.add_middleware(
 # Serve the Expo web build (frontend) from the same FastAPI service so the
 # deployed backend URL also hosts the web app at "/".
 WEB_DIST = ROOT_DIR / "static_web"
-if WEB_DIST.exists():
+_HAS_WEB = WEB_DIST.exists() and (WEB_DIST / "index.html").exists()
+
+if _HAS_WEB:
     # Serve hashed assets / chunks
     if (WEB_DIST / "_expo").exists():
         app.mount("/_expo", StaticFiles(directory=str(WEB_DIST / "_expo")), name="expo_static")
@@ -488,16 +496,20 @@ if WEB_DIST.exists():
     @app.get("/favicon.ico")
     async def _favicon():
         f = WEB_DIST / "favicon.ico"
-        return FileResponse(str(f)) if f.exists() else HTTPException(status_code=404)
+        if f.exists():
+            return FileResponse(str(f))
+        raise HTTPException(status_code=404)
 
     @app.get("/{full_path:path}")
     async def _spa(full_path: str):
-        # API routes already handled by api_router; this only catches the rest.
+        # Skip API & health (already handled by their own routes/router)
+        if full_path.startswith("api") or full_path == "health":
+            raise HTTPException(status_code=404)
         clean = full_path.strip("/").split("?")[0]
         target = PAGE_MAP.get(clean)
         if target:
             return FileResponse(str(WEB_DIST / target))
-        # Try literal file (e.g. /favicon.ico fallback handled above)
+        # Try literal file
         candidate = WEB_DIST / full_path
         if candidate.is_file():
             return FileResponse(str(candidate))
@@ -506,6 +518,31 @@ if WEB_DIST.exists():
         if nf.exists():
             return FileResponse(str(nf))
         return FileResponse(str(WEB_DIST / "index.html"))
+else:
+    # Fallback if static build is missing - serve a minimal HTML page so
+    # healthchecks and visitors don't get a 404 (which can cause restart loops).
+    _FALLBACK_HTML = (
+        "<!doctype html><html><head><meta charset='utf-8'>"
+        "<title>LIC Cricket</title>"
+        "<meta name='viewport' content='width=device-width,initial-scale=1'>"
+        "<style>body{background:#0B2613;color:#A3E635;font-family:system-ui,sans-serif;"
+        "display:flex;align-items:center;justify-content:center;height:100vh;margin:0;text-align:center;padding:24px}"
+        "a{color:#EAB308}</style></head>"
+        "<body><div><h1>LIC Cricket</h1>"
+        "<p>API is running. Visit <a href='/api/state'>/api/state</a></p></div></body></html>"
+    )
+
+    @app.get("/")
+    async def _index_fallback():
+        from fastapi.responses import HTMLResponse
+        return HTMLResponse(_FALLBACK_HTML)
+
+    @app.get("/{full_path:path}")
+    async def _catch_all_fallback(full_path: str):
+        if full_path.startswith("api") or full_path == "health":
+            raise HTTPException(status_code=404)
+        from fastapi.responses import HTMLResponse
+        return HTMLResponse(_FALLBACK_HTML)
 
 logging.basicConfig(
     level=logging.INFO,
