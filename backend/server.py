@@ -381,6 +381,42 @@ async def remove_player(player_id: str, password: str = ""):
     return {"ok": True}
 
 
+@api_router.delete("/vote/me")
+async def self_remove_vote(player_id: str, device_id: str):
+    """Allow a voter to remove themselves from the poll (e.g. match-day
+    emergency). Auto-promotes the earliest standby player if the withdrawer
+    was in the squad. Works even when the squad is admin-locked so real
+    emergencies can be handled. Device id is verified to prevent someone
+    else removing your vote from a different browser."""
+    await maybe_reset_poll()
+    player = await db.players.find_one({"id": player_id}, {"_id": 0})
+    if not player:
+        raise HTTPException(status_code=404, detail="Vote not found (it may have been reset).")
+    if not device_id or player.get("device_id") != device_id:
+        raise HTTPException(
+            status_code=403,
+            detail="This vote was cast from a different device.",
+        )
+
+    was_squad = player["status"] == "squad"
+    await db.players.delete_one({"id": player_id})
+
+    promoted = None
+    if was_squad:
+        first_standby = await db.players.find_one(
+            {"status": "standby"}, sort=[("voted_at", 1)], projection={"_id": 0}
+        )
+        if first_standby:
+            await db.players.update_one(
+                {"id": first_standby["id"]},
+                {"$set": {"status": "squad", "promoted": True}},
+            )
+            promoted = {"id": first_standby["id"], "name": first_standby["name"]}
+
+    await broadcast_state()
+    return {"ok": True, "was_squad": was_squad, "promoted": promoted}
+
+
 @api_router.post("/squad/lock")
 async def toggle_lock(payload: AdminLogin):
     if payload.password != ADMIN_PASSWORD:
