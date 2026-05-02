@@ -1,11 +1,21 @@
 import { Platform } from "react-native";
 
 const RAW = process.env.EXPO_PUBLIC_BACKEND_URL || "";
-export const BACKEND_URL = RAW.replace(/\/$/, "");
+
+// On web, prefer the page's own origin so the same build works whether served
+// from the preview URL or the deployed URL. On native, use the env var.
+function resolveBase(): string {
+  if (Platform.OS === "web" && typeof window !== "undefined" && window.location?.origin) {
+    return window.location.origin.replace(/\/$/, "");
+  }
+  return RAW.replace(/\/$/, "");
+}
+
+export const BACKEND_URL = resolveBase();
 export const API_URL = `${BACKEND_URL}/api`;
 
 export const WS_URL = (() => {
-  const base = BACKEND_URL.replace(/^http/, "ws");
+  const base = resolveBase().replace(/^http/, "ws");
   return `${base}/api/ws`;
 })();
 

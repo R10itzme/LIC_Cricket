@@ -1,4 +1,6 @@
 from fastapi import FastAPI, APIRouter, WebSocket, WebSocketDisconnect, HTTPException
+from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
@@ -462,6 +464,48 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# ---------------- STATIC WEB BUILD ----------------
+# Serve the Expo web build (frontend) from the same FastAPI service so the
+# deployed backend URL also hosts the web app at "/".
+WEB_DIST = ROOT_DIR / "static_web"
+if WEB_DIST.exists():
+    # Serve hashed assets / chunks
+    if (WEB_DIST / "_expo").exists():
+        app.mount("/_expo", StaticFiles(directory=str(WEB_DIST / "_expo")), name="expo_static")
+    if (WEB_DIST / "assets").exists():
+        app.mount("/assets", StaticFiles(directory=str(WEB_DIST / "assets")), name="assets_static")
+
+    # Static pages produced by `expo export`
+    PAGE_MAP = {
+        "": "index.html",
+        "vote": "vote.html",
+        "admin": "admin.html",
+        "captains": "captains.html",
+        "_sitemap": "_sitemap.html",
+    }
+
+    @app.get("/favicon.ico")
+    async def _favicon():
+        f = WEB_DIST / "favicon.ico"
+        return FileResponse(str(f)) if f.exists() else HTTPException(status_code=404)
+
+    @app.get("/{full_path:path}")
+    async def _spa(full_path: str):
+        # API routes already handled by api_router; this only catches the rest.
+        clean = full_path.strip("/").split("?")[0]
+        target = PAGE_MAP.get(clean)
+        if target:
+            return FileResponse(str(WEB_DIST / target))
+        # Try literal file (e.g. /favicon.ico fallback handled above)
+        candidate = WEB_DIST / full_path
+        if candidate.is_file():
+            return FileResponse(str(candidate))
+        # Fall back to not-found page
+        nf = WEB_DIST / "+not-found.html"
+        if nf.exists():
+            return FileResponse(str(nf))
+        return FileResponse(str(WEB_DIST / "index.html"))
 
 logging.basicConfig(
     level=logging.INFO,
