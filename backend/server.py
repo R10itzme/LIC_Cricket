@@ -28,40 +28,42 @@ api_router = APIRouter(prefix="/api")
 
 # ---------------- CONFIG ----------------
 ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "lic2026")
-SQUAD_SIZE = 16
+DEFAULT_SQUAD_SIZE = 16
+MIN_SQUAD_SIZE = 11
+MAX_SQUAD_SIZE = 22
 IRISH_TZ = ZoneInfo("Europe/Dublin")
 
 BANTER_MESSAGES = [
-    "Arey baba! I am IN for Tuesday — They said I bowl too slow... I said beta I am building suspense",
+    "Arey baba! I am IN for Sunday — They said I bowl too slow... I said beta I am building suspense",
     "Boss, my cover drive is so silky, even the dew on the grass gets jealous!",
-    "Yaar, I am coming Tuesday — bring me a sledger, I will sing him to sleep with my forward defence",
+    "Yaar, I am coming Sunday — bring me a sledger, I will sing him to sleep with my forward defence",
     "I told my wife I am going for groceries, but I am here for cricket. Sshh!",
     "When I bat, the ball goes to the boundary. When I miss, the keeper claps... rude.",
     "Beta, age is just a number. My back-pain is also just a number — 47.",
-    "I will play Tuesday. My doctor said no, my heart said haan!",
+    "I will play Sunday. My doctor said no, my heart said haan!",
     "If you bowl me a yorker, I will pretend I meant to leave it. Confidence, my friend.",
-    "Tuesday is my therapy. The Aura ground is my temple. Wickets are my offerings.",
+    "Sunday is my therapy. The Aura ground is my temple. Wickets are my offerings.",
     "I am the type who claims an LBW even when the ball hits my bat. Aggression!",
     "My fielding is like dial-up internet — slow, unreliable, but full of surprises.",
     "Bhai, I have been practising my appeal in the mirror. Umpire ko convince karna hai!",
-    "Coming Tuesday with two pairs of pads — one for batting, one for excuses.",
+    "Coming Sunday with two pairs of pads — one for batting, one for excuses.",
     "I bat like Sehwag... in my dreams. In real life, I bat like Sehwag's nightmare.",
     "Last week I dropped 3 catches. This week I am dropping only 2. Progress!",
     "If I get out for a duck, I will blame the pitch, the light, the wind, and Brexit.",
     "Captains, please pick me first. My ego is more fragile than my hamstring.",
-    "I am bringing my A-game Tuesday. Side note: my A-game is everyone else's C-game.",
-    "Aura Leisure ka ground, Tuesday ka morning, chai ka sapna — bas yehi zindagi hai!",
+    "I am bringing my A-game Sunday. Side note: my A-game is everyone else's C-game.",
+    "Aura Leisure ka ground, Sunday ka morning, chai ka sapna — bas yehi zindagi hai!",
     "I will not run between wickets. Direct sixes only. Knees ki kasam.",
     "Beta, I have played gully cricket since I was 5. Aura is just a fancier gully.",
     "My teammates say I bowl medium-pace. The batsmen say I bowl medium-please.",
-    "Tuesday morning Irish weather + Indian uncles in whites = pure cinema!",
+    "Sunday morning Irish weather + Indian uncles in whites = pure cinema!",
     "If you sledge me, I will sledge you back in 4 languages. Choose wisely.",
     "I told my boss it is a work meeting. Technically, captains do meet.",
     "I am the Dhoni of our group. Calm, cool, and always missing the toss.",
-    "Bring sunscreen, bring water, bring snacks — Tuesday cricket is a picnic with violence.",
+    "Bring sunscreen, bring water, bring snacks — Sunday cricket is a picnic with violence.",
     "I am IN! My only condition: no running singles. I came to bat, not to jog.",
     "Bowling tip: if it swings, claim skill. If it misses, blame the dew.",
-    "Tuesday squad goals: win the toss, lose the match, win the post-match chai banter."
+    "Sunday squad goals: win the toss, lose the match, win the post-match chai banter."
 ]
 
 
@@ -98,52 +100,58 @@ def now_irish() -> datetime:
 
 
 def get_week_start(dt: datetime) -> datetime:
-    """Returns the Sunday 9:00 AM that starts the current poll week.
-    Each cricket week runs Sunday 9 AM -> next Sunday 9 AM."""
+    """Returns the Sunday 8:00 AM that starts the current poll week.
+    Each cricket week runs Sunday 8 AM -> next Sunday 8 AM (Europe/Dublin)."""
     # weekday: Monday=0, Sunday=6
     days_since_sunday = (dt.weekday() + 1) % 7  # Sunday=0
     week_start_date = (dt - timedelta(days=days_since_sunday)).replace(
-        hour=9, minute=0, second=0, microsecond=0
+        hour=8, minute=0, second=0, microsecond=0
     )
     if dt < week_start_date:
         week_start_date -= timedelta(days=7)
     return week_start_date
 
 
-def get_next_tuesday_match(dt: datetime) -> datetime:
-    """Next Tuesday 9:00 AM"""
-    days_until_tuesday = (1 - dt.weekday()) % 7
-    if days_until_tuesday == 0 and dt.hour >= 11:
-        days_until_tuesday = 7
-    target = (dt + timedelta(days=days_until_tuesday)).replace(
-        hour=9, minute=0, second=0, microsecond=0
-    )
-    return target
+def get_default_match(dt: datetime) -> datetime:
+    """Default match: Sunday 9:00 AM of the current cycle. If today's match has
+    already finished (≥ 2 hours past 9 AM), return next Sunday."""
+    week_start = get_week_start(dt)  # Sunday 8 AM
+    match = week_start.replace(hour=9, minute=0, second=0, microsecond=0)
+    if dt >= match + timedelta(hours=2):
+        match += timedelta(days=7)
+    return match
 
 
-def get_poll_open_time(dt: datetime) -> datetime:
-    """Next Tuesday 9:30 PM (poll opens)"""
-    days_until_tuesday = (1 - dt.weekday()) % 7
-    target = (dt + timedelta(days=days_until_tuesday)).replace(
-        hour=21, minute=30, second=0, microsecond=0
-    )
-    if target < dt:
-        target += timedelta(days=7)
-    return target
+def parse_override(override: Optional[str]) -> Optional[datetime]:
+    if not override:
+        return None
+    try:
+        d = datetime.fromisoformat(override)
+        if d.tzinfo is None:
+            d = d.replace(tzinfo=IRISH_TZ)
+        return d
+    except Exception:
+        return None
 
 
-def is_poll_open(dt: datetime) -> bool:
-    """Poll is open from Tuesday 9:30 PM to next Sunday 9:00 AM"""
-    week_start = get_week_start(dt)
-    poll_open = (week_start + timedelta(days=2)).replace(hour=21, minute=30, second=0, microsecond=0)
-    poll_close = week_start + timedelta(days=7)  # next Sunday 9 AM
-    return poll_open <= dt < poll_close
+def get_next_match(dt: datetime, settings: dict) -> datetime:
+    """Use admin override if present and the match hasn't ended yet
+    (default: 2 hours after the override time). Else default Sunday."""
+    override_dt = parse_override(settings.get("match_date_override"))
+    if override_dt and dt < override_dt + timedelta(hours=2):
+        return override_dt
+    return get_default_match(dt)
+
+
+def is_poll_open(dt: datetime, settings: dict) -> bool:
+    """Poll is open during the whole week cycle (Sun 8 AM → next Sun 8 AM)
+    unless the admin has locked the squad."""
+    return not settings.get("locked", False)
 
 
 def get_banter_index(dt: datetime) -> int:
-    """Same banter for the whole week, changes every Tuesday."""
+    """Same banter for the whole week, changes every Sunday."""
     week_start = get_week_start(dt)
-    # Use ISO calendar week + year to make a stable index
     iso_year, iso_week, _ = week_start.isocalendar()
     return (iso_year * 53 + iso_week) % len(BANTER_MESSAGES)
 
@@ -158,8 +166,15 @@ async def get_settings():
             "teams": None,
             "captains": None,
             "coin_result": None,
+            "squad_size": DEFAULT_SQUAD_SIZE,
+            "match_date_override": None,
         }
         await db.settings.insert_one({"_id": "main", **settings})
+    # Backfill defaults for older docs
+    if "squad_size" not in settings or not settings.get("squad_size"):
+        settings["squad_size"] = DEFAULT_SQUAD_SIZE
+    if "match_date_override" not in settings:
+        settings["match_date_override"] = None
     return settings
 
 
@@ -168,18 +183,33 @@ async def update_settings(updates: dict):
 
 
 async def maybe_reset_poll():
-    """If the current week has rolled over, wipe players and reset settings."""
+    """If the current week has rolled over (Sunday 8 AM Irish), wipe players and
+    reset per-cycle settings. Persistent admin prefs (squad_size,
+    match_date_override) are preserved across resets.
+
+    Safety guard: if the next match is within 2 hours (e.g., default Sunday
+    9 AM is only 1 hour after the 8 AM reset), defer the wipe until the match
+    has finished — otherwise the squad would disappear right before play.
+    """
     settings = await get_settings()
-    current = get_week_start(now_irish()).isoformat()
-    if settings.get("current_week_start") != current:
-        await db.players.delete_many({})
-        await update_settings({
-            "locked": False,
-            "current_week_start": current,
-            "teams": None,
-            "captains": None,
-            "coin_result": None,
-        })
+    dt = now_irish()
+    current = get_week_start(dt).isoformat()
+    if settings.get("current_week_start") == current:
+        return
+
+    next_match = get_next_match(dt, settings)
+    if dt < next_match + timedelta(hours=2):
+        # Match is imminent or ongoing — keep current squad intact
+        return
+
+    await db.players.delete_many({})
+    await update_settings({
+        "locked": False,
+        "current_week_start": current,
+        "teams": None,
+        "captains": None,
+        "coin_result": None,
+    })
 
 
 async def get_state_dict():
@@ -190,8 +220,9 @@ async def get_state_dict():
     standby = [p for p in players if p["status"] == "standby"]
 
     dt = now_irish()
-    next_match = get_next_tuesday_match(dt)
-    poll_opens_at = get_poll_open_time(dt)
+    next_match = get_next_match(dt, settings)
+    week_start = get_week_start(dt)
+    next_reset = week_start + timedelta(days=7)  # next Sunday 8 AM
 
     return {
         "squad": squad,
@@ -201,13 +232,15 @@ async def get_state_dict():
         "captains": settings.get("captains"),
         "coin_result": settings.get("coin_result"),
         "banter": BANTER_MESSAGES[get_banter_index(dt)],
-        "poll_open": is_poll_open(dt),
-        "poll_opens_at": poll_opens_at.isoformat(),
+        "poll_open": is_poll_open(dt, settings),
+        "poll_opens_at": next_reset.isoformat(),
         "next_match": next_match.isoformat(),
+        "match_date_override": settings.get("match_date_override"),
+        "next_reset": next_reset.isoformat(),
         "server_time": dt.isoformat(),
         "venue": "Aura Leisure Centre",
         "match_time": "9:00 AM - 10:30 AM",
-        "squad_size": SQUAD_SIZE,
+        "squad_size": settings.get("squad_size", DEFAULT_SQUAD_SIZE),
     }
 
 
@@ -272,8 +305,8 @@ async def vote(req: VoteRequest):
     if settings.get("locked"):
         raise HTTPException(status_code=400, detail="Squad is locked. No more votes allowed.")
 
-    if not is_poll_open(now_irish()):
-        raise HTTPException(status_code=400, detail="Poll is not open yet. Opens Tuesday 9:30 PM IST.")
+    if not is_poll_open(now_irish(), settings):
+        raise HTTPException(status_code=400, detail="Poll is currently closed.")
 
     name = req.name.strip()
     if not name:
@@ -293,10 +326,11 @@ async def vote(req: VoteRequest):
         if existing_device:
             raise HTTPException(status_code=400, detail="This device has already voted.")
 
-    # Determine status
+    # Determine status using current squad_size from settings
+    squad_size = settings.get("squad_size", DEFAULT_SQUAD_SIZE)
     squad_count = await db.players.count_documents({"status": "squad"})
     if req.status == "available":
-        chosen_status = "squad" if squad_count < SQUAD_SIZE else "standby"
+        chosen_status = "squad" if squad_count < squad_size else "standby"
     elif req.status == "standby":
         chosen_status = "standby"
     else:
@@ -367,6 +401,80 @@ async def admin_login(payload: AdminLogin):
     if payload.password != ADMIN_PASSWORD:
         raise HTTPException(status_code=401, detail="Invalid password")
     return {"ok": True}
+
+
+@api_router.post("/squad/size")
+async def set_squad_size(payload: dict):
+    """Admin-only: change squad size. Auto-promotes standby (oldest first) when
+    increasing and demotes the most recent squad voters when decreasing."""
+    if payload.get("password") != ADMIN_PASSWORD:
+        raise HTTPException(status_code=401, detail="Unauthorized")
+    try:
+        size = int(payload.get("size"))
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail="Invalid size")
+    if size < MIN_SQUAD_SIZE or size > MAX_SQUAD_SIZE:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Squad size must be between {MIN_SQUAD_SIZE} and {MAX_SQUAD_SIZE}",
+        )
+
+    settings = await get_settings()
+    old_size = settings.get("squad_size", DEFAULT_SQUAD_SIZE)
+    await update_settings({"squad_size": size})
+
+    if size > old_size:
+        squad_count = await db.players.count_documents({"status": "squad"})
+        slots = size - squad_count
+        if slots > 0:
+            standby_players = await db.players.find(
+                {"status": "standby"}, projection={"_id": 0}
+            ).sort("voted_at", 1).to_list(slots)
+            for p in standby_players:
+                await db.players.update_one(
+                    {"id": p["id"]},
+                    {"$set": {"status": "squad", "promoted": True}},
+                )
+    elif size < old_size:
+        squad_count = await db.players.count_documents({"status": "squad"})
+        excess = squad_count - size
+        if excess > 0:
+            recent_squad = await db.players.find(
+                {"status": "squad"}, projection={"_id": 0}
+            ).sort("voted_at", -1).to_list(excess)
+            for p in recent_squad:
+                await db.players.update_one(
+                    {"id": p["id"]},
+                    {"$set": {"status": "standby", "promoted": False}},
+                )
+
+    await broadcast_state()
+    return {"ok": True, "squad_size": size}
+
+
+@api_router.post("/match/set")
+async def set_match_date(payload: dict):
+    """Admin-only: override the next match date (e.g., for public holidays).
+    Pass `match_date_iso=null` (or omit) to clear the override and revert to
+    the default Sunday 9:00 AM schedule."""
+    if payload.get("password") != ADMIN_PASSWORD:
+        raise HTTPException(status_code=401, detail="Unauthorized")
+    iso = payload.get("match_date_iso")
+    iso_normalized = None
+    if iso:
+        try:
+            d = datetime.fromisoformat(iso)
+            if d.tzinfo is None:
+                d = d.replace(tzinfo=IRISH_TZ)
+            iso_normalized = d.isoformat()
+        except Exception:
+            raise HTTPException(
+                status_code=400,
+                detail="Invalid match_date_iso (use ISO 8601, e.g. 2026-05-12T09:00:00)",
+            )
+    await update_settings({"match_date_override": iso_normalized})
+    await broadcast_state()
+    return {"ok": True, "match_date_override": iso_normalized}
 
 
 @api_router.post("/captains/set")
@@ -519,8 +627,7 @@ if _HAS_WEB:
             return FileResponse(str(nf))
         return FileResponse(str(WEB_DIST / "index.html"))
 else:
-    # Fallback if static build is missing - serve a minimal HTML page so
-    # healthchecks and visitors don't get a 404 (which can cause restart loops).
+    # Fallback if static build is missing
     _FALLBACK_HTML = (
         "<!doctype html><html><head><meta charset='utf-8'>"
         "<title>LIC Cricket</title>"
