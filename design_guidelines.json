@@ -1,0 +1,123 @@
+{
+  "theme": "dark",
+  "archetype": "2 (Performance Pro)",
+  "colors": {
+    "background": "#0B2613",
+    "surface": "#12381E",
+    "surface_light": "#1B4D2C",
+    "primary": "#A3E635",
+    "primary_hover": "#84CC16",
+    "secondary": "#EAB308",
+    "secondary_hover": "#CA8A04",
+    "text_primary": "#FFFFFF",
+    "text_secondary": "#9CA3AF",
+    "border": "#225932",
+    "danger": "#EF4444",
+    "success": "#10B981"
+  },
+  "typography": {
+    "headings": {
+      "family": "Bebas Neue",
+      "h1": "text-5xl sm:text-6xl tracking-tight leading-none",
+      "h2": "text-4xl sm:text-5xl tracking-tight leading-none",
+      "h3": "text-2xl sm:text-3xl tracking-tight leading-none"
+    },
+    "body": {
+      "family": "Poppins",
+      "base": "text-base leading-relaxed",
+      "sm": "text-sm",
+      "xs": "text-xs uppercase tracking-widest"
+    }
+  },
+  "spacing": {
+    "section": "p-6 md:p-8",
+    "card": "p-5 md:p-6",
+    "gap_small": "gap-3",
+    "gap_base": "gap-6",
+    "gap_large": "gap-8"
+  },
+  "components": {
+    "card": "bg-[#12381E] rounded-2xl border border-[#225932] shadow-lg overflow-hidden",
+    "button_primary": "bg-[#A3E635] text-[#0B2613] font-bold py-4 px-6 rounded-full flex flex-row items-center justify-center active:bg-[#84CC16]",
+    "button_secondary": "bg-[#EAB308] text-[#0B2613] font-bold py-4 px-6 rounded-full flex flex-row items-center justify-center active:bg-[#CA8A04]",
+    "button_outline": "bg-transparent border border-[#A3E635] text-[#A3E635] font-bold py-4 px-6 rounded-full flex flex-row items-center justify-center active:bg-[#A3E635]/10",
+    "input": "bg-[#1B4D2C] border border-[#225932] text-white rounded-xl px-4 py-4 font-poppins placeholder-[#9CA3AF] focus:border-[#A3E635]"
+  },
+  "motion": {
+    "spin_wheel": "Rotation animation triggered on captain select. Use React Native Reanimated. Include a gold ring #EAB308 border, tick effect on each segment transition.",
+    "coin_toss": "3D flip animation of a coin. Use Reanimated to flip on the Y-axis. Randomly resolves to Heads (Captain A) or Tails (Captain B).",
+    "confetti": "Triggered upon captain reveal. Use a React Native Confetti library (e.g., react-native-confetti-cannon) from top of the screen.",
+    "transitions": "Smooth fade-in for lists, especially for standby promotions."
+  },
+  "screens": {
+    "home": {
+      "layout": "Scrollable view, safe area top",
+      "components": [
+        "Hero Header: App Logo (Text) + Next Match countdown timer (Large Bebas Neue)",
+        "Match Info Card: Aura Leisure Centre, Tuesdays 9:00-10:30 AM",
+        "Weekly Banter Card: Funny desi cricket banter (using Poppins + italics, gold accents)",
+        "CTAs: 'Vote Now' (Lime primary), 'Admin' (Subtle text link at bottom)"
+      ]
+    },
+    "voting": {
+      "layout": "Fixed header with back button, scrollable content",
+      "components": [
+        "Name Input: Large text input for player name",
+        "Action Buttons: 'Available to Play' (Lime, full width), 'Standby' (Outline)",
+        "Squad List: Grid/List showing 16 slots. Green checkmarks for confirmed players.",
+        "Standby List: List below squad, showing timestamps (HH:MM:SS IST)"
+      ]
+    },
+    "admin_login": {
+      "layout": "Centered content, dark green background",
+      "components": [
+        "Password Input: Secure text entry",
+        "Login Button: Primary or Secondary button style"
+      ]
+    },
+    "admin_dashboard": {
+      "layout": "Scrollable list of players",
+      "components": [
+        "Squad Management: List of confirmed players with 'Remove' buttons (Danger red)",
+        "Lock Squad Button: Sticky bottom, Gold color to prevent further votes and transition to Captains",
+        "Standby List: Display players with a shiny 'Promoted' badge logic if moved to main 16"
+      ]
+    },
+    "captain_selector": {
+      "layout": "Full screen immersive",
+      "components": [
+        "Spin Wheel: Animated wheel taking 60% of screen height, populated with 16 names",
+        "Captain Reveal: Confetti overlay, large text display",
+        "Coin Toss: Central coin flip animation between Captain A and B",
+        "Team Split: Animated movement of names into Team A and Team B columns",
+        "Action Buttons: 'Reshuffle' (Outline), 'Share to WhatsApp' (Lime with WhatsApp icon)"
+      ]
+    }
+  },
+  "media": {
+    "image_urls": {
+      "stadium_background": {
+        "url": "https://images.pexels.com/photos/36230651/pexels-photo-36230651.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
+        "description": "Dark night stadium, use as low-opacity hero background or subtle app background overlay"
+      },
+      "cricket_ball": {
+        "url": "https://images.pexels.com/photos/34962064/pexels-photo-34962064.png?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
+        "description": "Cricket balls on grass, can be used for banter cards or loading states"
+      }
+    }
+  },
+  "testing": {
+    "rules": "All interactive elements MUST have data-testid attributes (e.g., data-testid='vote-available-btn', data-testid='admin-login-input', data-testid='remove-player-btn')."
+  },
+  "instructions_to_main_agent": [
+    "Configure Tailwind CSS to use the provided hex codes in tailwind.config.js (or directly via arbitrary values in NativeWind).",
+    "Load Bebas Neue and Poppins via expo-font and ensure they are applied correctly. Bebas Neue for headings, Poppins for all other text.",
+    "For the Spin Wheel, consider using 'react-native-wheel-of-fortune' or building a custom SVG animated wheel using 'react-native-reanimated' and 'react-native-svg'.",
+    "For the Coin Toss, use Reanimated for a 3D flip effect (rotateY/rotateX).",
+    "For Confetti, use 'react-native-confetti-cannon'.",
+    "Implement the Standby timestamp exactly in 'HH:MM:SS IST' format as requested.",
+    "Make sure 'Promoted' badges have a distinct gold color (#EAB308) to stand out.",
+    "Build standard React Native Views/Text wrapped in NativeWind classes (e.g., <View className='bg-[#0B2613] flex-1'>).",
+    "Ensure the WhatsApp Share feature uses 'react-native-share' or standard 'Linking' API with formatted text for squad/teams."
+  ]
+}
