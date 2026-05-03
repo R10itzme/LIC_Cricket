@@ -83,6 +83,12 @@ class VoteRequest(BaseModel):
     name: str
     status: str  # 'available' or 'standby'
     device_id: str
+    phone_last4: Optional[str] = None  # required when roster mode is enabled
+
+
+class RosterEntry(BaseModel):
+    name: str
+    phone_last4: str
 
 
 class AdminLogin(BaseModel):
@@ -168,6 +174,8 @@ async def get_settings():
             "coin_result": None,
             "squad_size": DEFAULT_SQUAD_SIZE,
             "match_date_override": None,
+            "roster": [],
+            "roster_enabled": False,
         }
         await db.settings.insert_one({"_id": "main", **settings})
     # Backfill defaults for older docs
@@ -175,6 +183,10 @@ async def get_settings():
         settings["squad_size"] = DEFAULT_SQUAD_SIZE
     if "match_date_override" not in settings:
         settings["match_date_override"] = None
+    if "roster" not in settings:
+        settings["roster"] = []
+    if "roster_enabled" not in settings:
+        settings["roster_enabled"] = False
     return settings
 
 
@@ -241,6 +253,9 @@ async def get_state_dict():
         "venue": "Aura Leisure Centre",
         "match_time": "9:00 AM - 10:30 AM",
         "squad_size": settings.get("squad_size", DEFAULT_SQUAD_SIZE),
+        "roster_enabled": settings.get("roster_enabled", False),
+        # Public roster only exposes names — phone digits stay admin-only
+        "roster_names": [r.get("name", "") for r in settings.get("roster", [])],
     }
 
 
@@ -315,6 +330,40 @@ async def vote(req: VoteRequest):
     if len(name) > 30:
         raise HTTPException(status_code=400, detail="Name too long (max 30 chars).")
 
+    # Roster mode: name must exist in the admin-defined roster AND the voter
+    # must confirm the matching last-4 mobile digits. This prevents both
+    # impersonation ("Sahil voting as Rahul") and freelance multi-voting
+    # ("Manav 2", "Manav.K", etc).
+    if settings.get("roster_enabled"):
+        roster = settings.get("roster", [])
+        if not roster:
+            raise HTTPException(
+                status_code=400,
+                detail="Roster mode is on but the roster is empty. Ask the admin to add players.",
+            )
+        match = next(
+            (r for r in roster if r.get("name", "").strip().lower() == name.lower()),
+            None,
+        )
+        if not match:
+            raise HTTPException(
+                status_code=400,
+                detail="Your name isn't on the roster. Ask the admin to add you.",
+            )
+        # Use the canonical name from the roster (preserves original casing)
+        name = match["name"]
+        last4 = (req.phone_last4 or "").strip()
+        if not last4 or not last4.isdigit() or len(last4) != 4:
+            raise HTTPException(
+                status_code=400,
+                detail="Please enter the last 4 digits of your mobile number.",
+            )
+        if last4 != match.get("phone_last4"):
+            raise HTTPException(
+                status_code=400,
+                detail="Last 4 digits don't match the roster. Try again.",
+            )
+
     # Dedup by lowercase name
     existing = await db.players.find_one({"name_lower": name.lower()})
     if existing:
@@ -352,6 +401,72 @@ async def vote(req: VoteRequest):
     await broadcast_state()
     player.pop("_id", None)
     return {"ok": True, "status": chosen_status, "player_id": player["id"]}
+
+
+@api_router.get("/roster")
+async def get_roster(password: str = ""):
+    """Admin-only: fetch the full roster including phone_last4 digits."""
+    if password != ADMIN_PASSWORD:
+        raise HTTPException(status_code=401, detail="Unauthorized")
+    settings = await get_settings()
+    return {
+        "roster": settings.get("roster", []),
+        "roster_enabled": settings.get("roster_enabled", False),
+    }
+
+
+@api_router.post("/roster")
+async def update_roster(payload: dict):
+    """Admin-only: replace the entire roster. Each entry must have a name and
+    a 4-digit phone_last4. Duplicate names are rejected (case-insensitive)."""
+    if payload.get("password") != ADMIN_PASSWORD:
+        raise HTTPException(status_code=401, detail="Unauthorized")
+    raw = payload.get("roster") or []
+    if not isinstance(raw, list):
+        raise HTTPException(status_code=400, detail="roster must be a list")
+
+    cleaned = []
+    seen_names = set()
+    for i, entry in enumerate(raw):
+        if not isinstance(entry, dict):
+            raise HTTPException(status_code=400, detail=f"Entry {i + 1} is malformed")
+        name = (entry.get("name") or "").strip()
+        last4 = (entry.get("phone_last4") or "").strip()
+        if not name:
+            raise HTTPException(status_code=400, detail=f"Entry {i + 1}: name is required")
+        if len(name) > 30:
+            raise HTTPException(status_code=400, detail=f"{name}: name too long (max 30 chars)")
+        if not last4.isdigit() or len(last4) != 4:
+            raise HTTPException(
+                status_code=400,
+                detail=f"{name}: last 4 digits of mobile must be exactly 4 digits",
+            )
+        if name.lower() in seen_names:
+            raise HTTPException(status_code=400, detail=f"Duplicate name on roster: {name}")
+        seen_names.add(name.lower())
+        cleaned.append({"name": name, "phone_last4": last4})
+
+    await update_settings({"roster": cleaned})
+    await broadcast_state()
+    return {"ok": True, "roster": cleaned, "count": len(cleaned)}
+
+
+@api_router.post("/roster/toggle")
+async def toggle_roster(payload: dict):
+    """Admin-only: enable/disable roster mode. When enabled, voting requires
+    a matching name and last-4 digits."""
+    if payload.get("password") != ADMIN_PASSWORD:
+        raise HTTPException(status_code=401, detail="Unauthorized")
+    enabled = bool(payload.get("enabled"))
+    settings = await get_settings()
+    if enabled and not settings.get("roster"):
+        raise HTTPException(
+            status_code=400,
+            detail="Add at least one player to the roster before enabling roster mode.",
+        )
+    await update_settings({"roster_enabled": enabled})
+    await broadcast_state()
+    return {"ok": True, "roster_enabled": enabled}
 
 
 @api_router.delete("/player/{player_id}")
